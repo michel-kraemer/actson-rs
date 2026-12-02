@@ -135,6 +135,103 @@ fn test_utf16_in_array() {
 }
 
 #[test]
+fn test_lone_high_surrogate_fails() {
+    let json = r#"["\ud800", "\ud83d\ude00"]"#;
+    assert!(matches!(
+        parse_fail(json.as_bytes()),
+        ParserError::SyntaxError
+    ));
+}
+
+#[test]
+fn test_lone_high_surrogate_in_key_fails() {
+    let json = r#"{"\ud800": "\ud83d\ude00"}"#;
+    assert!(matches!(
+        parse_fail(json.as_bytes()),
+        ParserError::SyntaxError
+    ));
+}
+
+#[test]
+fn test_lone_high_surrogates_in_consecutive_strings_fail() {
+    let json = r#"["\ud800", "\ud800"]"#;
+    assert!(matches!(
+        parse_fail(json.as_bytes()),
+        ParserError::SyntaxError
+    ));
+}
+
+#[test]
+fn test_lone_high_surrogate_followed_by_regular_character_fails() {
+    let json = r#"["\ud800A"]"#;
+    assert!(matches!(
+        parse_fail(json.as_bytes()),
+        ParserError::SyntaxError
+    ));
+}
+
+#[test]
+fn test_lone_high_surrogate_followed_by_escape_fails() {
+    let json = r#"["\ud800\n"]"#;
+    assert!(matches!(
+        parse_fail(json.as_bytes()),
+        ParserError::SyntaxError
+    ));
+}
+
+#[test]
+fn test_consecutive_surrogate_pairs() {
+    let json = r#"["\ud83d\ude00", "\ud801\udc37"]"#;
+    let mut json_parser = JsonParser::new(PushJsonFeeder::new());
+    json_parser.feeder.push_bytes(json.as_bytes());
+    assert_eq!(
+        json_parser.next_event().unwrap(),
+        Some(JsonEvent::StartArray)
+    );
+    assert_eq!(
+        json_parser.next_event().unwrap(),
+        Some(JsonEvent::ValueString)
+    );
+    assert_eq!(json_parser.current_str().unwrap(), "\u{1f600}");
+    assert_eq!(
+        json_parser.next_event().unwrap(),
+        Some(JsonEvent::ValueString)
+    );
+    assert_eq!(json_parser.current_str().unwrap(), "\u{10437}");
+    assert_eq!(json_parser.next_event().unwrap(), Some(JsonEvent::EndArray));
+    json_parser.feeder.done();
+    assert_eq!(json_parser.next_event().unwrap(), None);
+}
+
+#[test]
+fn test_lone_low_surrogate_fails() {
+    let json = r#"["\udc00"]"#;
+    assert!(matches!(
+        parse_fail(json.as_bytes()),
+        ParserError::SyntaxError
+    ));
+}
+
+#[test]
+fn test_two_high_surrogates_fail() {
+    let json = r#"["\ud800\ud800"]"#;
+    assert!(matches!(
+        parse_fail(json.as_bytes()),
+        ParserError::SyntaxError
+    ));
+}
+
+#[test]
+fn test_reset_after_lone_high_surrogate() {
+    let mut parser = JsonParser::new(PushJsonFeeder::new());
+    let json = r#"["\ud800"]"#;
+    parse_fail_with_parser(json.as_bytes(), &mut parser);
+    parser.reset_fully();
+    let json = r#"["\ud83d\ude00"]"#;
+    assert_json_eq(json, &parse_with_parser(json, &mut parser));
+}
+
+#[test]
 fn test_fail() {
     for i in 2..=34 {
         let mut parser = JsonParser::new_with_options(
