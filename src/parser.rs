@@ -614,6 +614,7 @@ where
 
             // "
             -4 => {
+                self.high_surrogate_pair = false;
                 if *self.stack.last().unwrap() == MODE_KEY {
                     self.state = CO;
                     self.event1 = JsonEvent::FieldName;
