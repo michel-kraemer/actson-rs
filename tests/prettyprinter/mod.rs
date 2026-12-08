@@ -180,6 +180,17 @@ impl PrettyPrinter {
         Ok(())
     }
 
+    /// Handle a field name or a string value whose text the caller has put
+    /// together itself, e.g. from the parts that
+    /// [`JsonParser::take_partial_str()`] returns
+    pub fn on_string(&mut self, event: JsonEvent, value: &str) {
+        match event {
+            JsonEvent::FieldName => self.on_field_name(value),
+            JsonEvent::ValueString => self.on_value_string(value),
+            _ => panic!("not a string event: {event:?}"),
+        }
+    }
+
     pub fn get_result(&self) -> &str {
         &self.result
     }

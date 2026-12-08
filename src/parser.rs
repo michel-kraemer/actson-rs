@@ -686,8 +686,69 @@ where
     /// Get the value of the string that has just been parsed. Call this
     /// function after you've received [`JsonEvent::FieldName`](JsonEvent#variant.FieldName)
     /// or [`JsonEvent::ValueString`](JsonEvent#variant.ValueString).
+    /// While a string is still being parsed, return the part decoded so far,
+    /// without an unfinished character at its end (see
+    /// [`Self::consume_current_str()`]).
     pub fn current_str(&self) -> Result<&str, InvalidStringValueError> {
-        Ok(from_utf8(&self.current_buffer)?)
+        Ok(from_utf8(&self.current_buffer[..self.current_str_len()])?)
+    }
+
+    /// Get the length in bytes of what [`Self::current_str()`] returns,
+    /// without checking that it is valid UTF-8.
+    pub fn current_str_len(&self) -> usize {
+        self.decoded_len().unwrap_or(self.current_buffer.len())
+    }
+
+    /// Remove what [`Self::current_str()`] returns while a string is being
+    /// parsed, to read a long string in pieces. Does nothing outside a string.
+    pub fn consume_current_str(&mut self) {
+        if let Some(end) = self.decoded_len() {
+            self.current_buffer.drain(..end);
+        }
+    }
+
+    /// Return the event that will end the string being parsed (`FieldName` or
+    /// `ValueString`), or `None` if no string is being parsed.
+    pub fn string_in_progress(&self) -> Option<JsonEvent> {
+        if !(ST..=U4).contains(&self.state) {
+            return None;
+        }
+        // as when the string ends (see `perform_action()`)
+        Some(if self.stack.last() == Some(&MODE_KEY) {
+            JsonEvent::FieldName
+        } else {
+            JsonEvent::ValueString
+        })
+    }
+
+    /// While a string is being parsed, the length of the buffer up to the
+    /// last whole character. `None` if no string is being parsed.
+    fn decoded_len(&self) -> Option<usize> {
+        // the raw bytes of an unfinished escape sequence at the end of the
+        // buffer: `\`, `\u`, `\uX`, `\uXX` or `\uXXX`
+        let escape = match self.state {
+            ST => 0,
+            ES..=U4 => (self.state - ES + 1) as usize,
+            _ => return None,
+        };
+        // a high surrogate is kept as its raw escape `\uXXXX` until the low
+        // surrogate follows
+        let surrogate = if self.high_surrogate_pair { 6 } else { 0 };
+        let end = self.current_buffer.len() - escape - surrogate;
+
+        // an unfinished UTF-8 sequence: the last of the last 3 bytes that is
+        // not a continuation byte, if the sequence it starts is incomplete
+        let start = (end.saturating_sub(3)..end)
+            .rev()
+            .find(|&i| self.current_buffer[i] & 0xc0 != 0x80);
+        if let Some(start) = start {
+            if let Err(e) = from_utf8(&self.current_buffer[start..end]) {
+                if e.error_len().is_none() {
+                    return Some(start);
+                }
+            }
+        }
+        Some(end)
     }
 
     /// Get the value of the integer that has just been parsed. Call this
