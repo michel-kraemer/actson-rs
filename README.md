@@ -64,6 +64,60 @@ while let Some(event) = parser.next_event().unwrap() {
 }
 ```
 
+### Reading long strings in pieces
+
+A string is collected by the parser until it ends. To process a long string as
+it arrives, without holding it whole, read it with `current_str()` whenever the
+parser needs more input in the middle of the string, and then remove what you
+have read with `consume_current_str()`. `current_str()` returns the part decoded
+so far, without an unfinished character at the end. `current_str_len()` tells
+you how much that is, e.g. to read only once enough has piled up, and
+`string_in_progress()` tells you whether a string is being parsed and whether it
+is a field name or a value. The string ends, as usual, with a `FieldName` or
+`ValueString` event, after which `current_str()` returns the rest. Note that a
+string read in parts can still turn out to be invalid later, e.g. because of a
+bad escape sequence further on.
+
+```rust
+use actson::{JsonParser, JsonEvent};
+use actson::feeder::{PushJsonFeeder, JsonFeeder};
+
+let json = r#"{"text": "a long string"}"#.as_bytes();
+
+let feeder = PushJsonFeeder::new();
+let mut parser = JsonParser::new(feeder);
+let mut value = String::new();
+let mut i = 0;
+while let Some(event) = parser.next_event().unwrap() {
+    match event {
+        JsonEvent::NeedMoreInput => {
+            // once at least 8 bytes of a string value have been decoded, take
+            // them and remove them from the parser
+            if parser.string_in_progress() == Some(JsonEvent::ValueString)
+                && parser.current_str_len() >= 8
+            {
+                value.push_str(parser.current_str().unwrap());
+                parser.consume_current_str();
+            }
+
+            // feed a few bytes at a time to the parser
+            let end = (i + 4).min(json.len());
+            i += parser.feeder.push_bytes(&json[i..end]);
+            if i == json.len() {
+                parser.feeder.done();
+            }
+        }
+
+        JsonEvent::ValueString => {
+            value.push_str(parser.current_str().unwrap());
+            assert_eq!(value, "a long string");
+        }
+
+        _ => {} // there are many other event types you may process here
+    }
+}
+```
+
 ### Asynchronous parsing with Tokio
 
 Actson can be used with Tokio to parse JSON asynchronously.
