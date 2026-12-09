@@ -38,6 +38,73 @@ fn parse_with_parser(json: &str, parser: &mut JsonParser<PushJsonFeeder>) -> Str
     prettyprinter.get_result().to_string()
 }
 
+/// Parse a JSON string like [`parse()`], but feed it one byte at a time, so
+/// that each string is in progress at every possible position, and read it
+/// with [`JsonParser::current_str()`] whenever more input is needed. If
+/// `consume` is true, put each string together from the parts that are
+/// consumed with [`JsonParser::consume_current_str()`]. Otherwise only peek and
+/// check that each peek is the start of the whole string.
+fn parse_in_parts(json: &str, consume: bool) -> String {
+    let buf = json.as_bytes();
+    let mut parser = JsonParser::new(PushJsonFeeder::new());
+    let mut prettyprinter = PrettyPrinter::new();
+    let mut string = String::new();
+    // the event that `string_in_progress()` said will end the string
+    let mut string_end = None;
+    let mut i: usize = 0;
+    while let Some(e) = parser.next_event().unwrap() {
+        match e {
+            JsonEvent::NeedMoreInput => {
+                if let Some(end) = parser.string_in_progress() {
+                    assert!(string_end.is_none() || string_end == Some(end));
+                    string_end = Some(end);
+                    assert_eq!(
+                        parser.current_str_len(),
+                        parser.current_str().unwrap().len()
+                    );
+                    if consume {
+                        string.push_str(parser.current_str().unwrap());
+                        parser.consume_current_str();
+                        assert_eq!(parser.current_str_len(), 0);
+                    } else {
+                        let peek = parser.current_str().unwrap();
+                        assert!(peek.starts_with(string.as_str()));
+                        string = peek.to_string();
+                    }
+                }
+                i += parser.feeder.push_bytes(&buf[i..(i + 1).min(buf.len())]);
+                if i == buf.len() {
+                    parser.feeder.done();
+                }
+            }
+            JsonEvent::FieldName | JsonEvent::ValueString => {
+                assert!(string_end.is_none() || string_end == Some(e));
+                string_end = None;
+                assert_eq!(
+                    parser.current_str_len(),
+                    parser.current_str().unwrap().len()
+                );
+                if consume {
+                    string.push_str(parser.current_str().unwrap());
+                } else {
+                    let whole = parser.current_str().unwrap();
+                    assert!(whole.starts_with(string.as_str()));
+                    string = whole.to_string();
+                }
+                prettyprinter.on_string(e, &string);
+                string.clear();
+            }
+            _ => {
+                assert!(string_end.is_none());
+                string.clear();
+                prettyprinter.on_event(e, &parser).unwrap();
+            }
+        }
+    }
+
+    prettyprinter.get_result().to_string()
+}
+
 /// Parse a JSON string and expect parsing to fail
 fn parse_fail(json: &[u8]) -> ParserError {
     let feeder = PushJsonFeeder::new();
@@ -119,6 +186,15 @@ fn test_pass_with_reset() {
         let json = fs::read_to_string(format!("tests/fixtures/pass{i}.txt")).unwrap();
         assert_json_eq(&json, &parse_with_parser(&json, &mut parser));
         parser.reset_fully();
+    }
+}
+
+#[test]
+fn test_pass_in_parts() {
+    for i in 1..=3 {
+        let json = fs::read_to_string(format!("tests/fixtures/pass{i}.txt")).unwrap();
+        assert_json_eq(&json, &parse_in_parts(&json, true));
+        assert_json_eq(&json, &parse_in_parts(&json, false));
     }
 }
 
@@ -501,6 +577,124 @@ fn test_suite_pass() {
     }
 }
 
+/// Test if all valid files from the test suite give the same strings when they
+/// are read in parts
+#[test]
+fn test_suite_pass_in_parts() {
+    let files = fs::read_dir("tests/json_test_suite/test_parsing").unwrap();
+    for f in files {
+        let f = f.unwrap();
+        let name = f.file_name();
+        if name.to_str().unwrap().starts_with('y') {
+            let json = fs::read_to_string(f.path()).unwrap();
+            for consume in [true, false] {
+                if name == "y_number_minus_zero.json" || name == "y_number_negative_zero.json" {
+                    // -0 equals 0
+                    assert_eq!("[\n  0\n]", &parse_in_parts(&json, consume));
+                } else {
+                    assert_json_eq(&json, &parse_in_parts(&json, consume));
+                }
+            }
+        }
+    }
+}
+
+/// Parse `json` up to the first `NeedMoreInput` after its first event
+fn parser_in(json: &[u8]) -> JsonParser<PushJsonFeeder> {
+    let mut parser = JsonParser::new(PushJsonFeeder::new());
+    parser.feeder.push_bytes(json);
+    assert!(parser.next_event().unwrap() != Some(JsonEvent::NeedMoreInput));
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::NeedMoreInput));
+    parser
+}
+
+#[test]
+fn current_str_in_the_middle_of_a_string() {
+    let cases: &[(&[u8], &str)] = &[
+        (b"[\"abc", "abc"),
+        // a cut UTF-8 sequence
+        (b"[\"a\xc5", "a"),
+        (b"[\"a\xe2\x82", "a"),
+        // a cut escape
+        (b"[\"a\\", "a"),
+        (b"[\"a\\u00", "a"),
+        // a high surrogate waiting for its low half, and a cut low half
+        (b"[\"a\\ud83d", "a"),
+        (b"[\"a\\ud83d\\ude", "a"),
+    ];
+    for (json, decoded) in cases {
+        let parser = parser_in(json);
+        assert_eq!(parser.current_str().unwrap(), *decoded, "{json:?}");
+    }
+}
+
+#[test]
+fn consume_current_str_leaves_the_rest() {
+    let mut parser = parser_in(br#"["abc"#);
+    assert_eq!(parser.current_str().unwrap(), "abc");
+    // peeking doesn't remove anything
+    assert_eq!(parser.current_str().unwrap(), "abc");
+    parser.consume_current_str();
+    assert_eq!(parser.current_str().unwrap(), "");
+    parser.feeder.push_bytes(br#"def"]"#);
+    parser.feeder.done();
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::ValueString));
+    assert_eq!(parser.current_str().unwrap(), "def");
+}
+
+#[test]
+fn current_str_len_in_the_middle_of_a_string() {
+    // a cut 3-byte UTF-8 sequence is not counted
+    let mut parser = parser_in(b"[\"ab\xe2\x82");
+    assert_eq!(parser.current_str_len(), 2);
+    parser.feeder.push_bytes(b"\xac");
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::NeedMoreInput));
+    assert_eq!(parser.current_str_len(), 5);
+    assert_eq!(parser.current_str().unwrap(), "ab\u{20ac}");
+}
+
+#[test]
+fn consume_current_str_keeps_an_unfinished_character() {
+    let mut parser = parser_in(b"[\"a\\ud83d");
+    parser.consume_current_str();
+    parser.feeder.push_bytes(b"\\ude00\"]");
+    parser.feeder.done();
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::ValueString));
+    assert_eq!(parser.current_str().unwrap(), "\u{1f600}");
+}
+
+#[test]
+fn consume_current_str_in_a_number_does_nothing() {
+    let mut parser = parser_in(b"[12");
+    assert_eq!(parser.string_in_progress(), None);
+    parser.consume_current_str();
+    parser.feeder.push_bytes(b"3]");
+    parser.feeder.done();
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::ValueInt));
+    assert_eq!(parser.current_int::<i64>().unwrap(), 123);
+}
+
+#[test]
+fn string_in_progress_tells_a_field_name_from_a_value() {
+    let mut parser = JsonParser::new(PushJsonFeeder::new());
+    assert_eq!(parser.string_in_progress(), None);
+    parser.feeder.push_bytes(br#"{"na"#);
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::StartObject));
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::NeedMoreInput));
+    assert_eq!(parser.string_in_progress(), Some(JsonEvent::FieldName));
+    parser.feeder.push_bytes(br#"me":"El"#);
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::FieldName));
+    assert_eq!(parser.string_in_progress(), None);
+    assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::NeedMoreInput));
+    assert_eq!(parser.string_in_progress(), Some(JsonEvent::ValueString));
+}
+
+#[test]
+fn current_str_in_the_middle_of_a_string_with_invalid_utf8() {
+    let parser = parser_in(b"[\"a\xff b");
+    assert!(parser.current_str().is_err());
+}
+
 #[test]
 fn test_string_1_2_3_bytes() {
     let json = r#"["\u0060\u012a\u12AB"]"#;
@@ -517,6 +711,42 @@ fn test_suite_fail() {
         if name.to_str().unwrap().starts_with('n') {
             let json = fs::read(f.path()).unwrap();
             parse_fail(&json); // ignore return value - we accept any error
+        }
+    }
+}
+
+/// Test if each invalid file from the test suite still fails when its strings
+/// are read and consumed in parts, one byte at a time
+#[test]
+fn test_suite_fail_in_parts() {
+    let files = fs::read_dir("tests/json_test_suite/test_parsing").unwrap();
+    for f in files {
+        let f = f.unwrap();
+        let name = f.file_name();
+        if name.to_str().unwrap().starts_with('n') {
+            let json = fs::read(f.path()).unwrap();
+            let mut parser = JsonParser::new(PushJsonFeeder::new());
+            let mut i: usize = 0;
+            let failed = loop {
+                match parser.next_event() {
+                    Err(_) => break true,
+                    Ok(None) => break false,
+                    Ok(Some(JsonEvent::NeedMoreInput)) => {
+                        if parser.string_in_progress().is_some() {
+                            if parser.current_str().is_err() {
+                                break true;
+                            }
+                            parser.consume_current_str();
+                        }
+                        i += parser.feeder.push_bytes(&json[i..(i + 1).min(json.len())]);
+                        if i == json.len() {
+                            parser.feeder.done();
+                        }
+                    }
+                    Ok(Some(_)) => {}
+                }
+            };
+            assert!(failed, "{name:?}");
         }
     }
 }
