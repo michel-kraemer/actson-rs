@@ -332,14 +332,20 @@ where
     /// JSON text has been reached.
     pub fn next_event(&mut self) -> Result<Option<JsonEvent>, ParserError> {
         while self.event1 == JsonEvent::NeedMoreInput {
-            if let Some(b) = self.get_next_input() {
-                self.parsed_bytes += 1;
-                if self.state == ST && (32..=127).contains(&b) && b != b'\\' && b != b'"' {
-                    // shortcut
+            let mut input = self.get_next_input();
+            if self.state == ST {
+                while let Some(b) = input {
+                    if !(32..=127).contains(&b) || b == b'\\' || b == b'"' {
+                        break;
+                    }
                     self.current_buffer.push(b);
-                } else {
-                    self.parse(b)?;
+                    self.parsed_bytes += 1;
+                    input = self.feeder.next_input();
                 }
+            }
+            if let Some(b) = input {
+                self.parsed_bytes += 1;
+                self.parse(b)?;
             } else {
                 if self.feeder.is_done() {
                     if self.state != OK {
