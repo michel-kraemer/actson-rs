@@ -86,11 +86,11 @@ impl PrettyPrinter {
     }
 
     fn on_field_name(&mut self, name: &str) {
-        if let Some(last) = self.element_counts.last()
-            && *last > 0
-        {
-            self.result.push_str(",\n");
-            self.indent();
+        if let Some(last) = self.element_counts.last() {
+            if *last > 0 {
+                self.result.push_str(",\n");
+                self.indent();
+            }
         }
 
         let str: String = match serde_json::to_string(name) {
@@ -109,13 +109,13 @@ impl PrettyPrinter {
     }
 
     fn on_value(&mut self) {
-        if let Some(Type::Array) = self.types.last()
-            && let Some(last) = self.element_counts.pop()
-        {
-            if last > 0 {
-                self.result.push_str(", ");
+        if let Some(Type::Array) = self.types.last() {
+            if let Some(last) = self.element_counts.pop() {
+                if last > 0 {
+                    self.result.push_str(", ");
+                }
+                self.element_counts.push(last + 1);
             }
-            self.element_counts.push(last + 1);
         }
     }
 
