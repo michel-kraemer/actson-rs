@@ -119,6 +119,8 @@
 //! by default.
 //!
 //! ```
+//! # #[cfg(feature = "tokio")]
+//! # {
 //! use tokio::fs::File;
 //! use tokio::io::{self, AsyncReadExt, BufReader};
 //!
@@ -139,6 +141,7 @@
 //!         }
 //!     }
 //! }
+//! # }
 //! ```
 //!
 //! ### Parsing from a `BufReader`
@@ -200,6 +203,8 @@
 //! Heads up: You need to enable the `serde_json` feature for this.
 //!
 //! ```
+//! # #[cfg(feature = "serde_json")]
+//! # {
 //! use actson::serde_json::from_slice;
 //!
 //! let json = r#"{"name": "Elvis"}"#.as_bytes();
@@ -207,6 +212,7 @@
 //!
 //! assert!(value.is_object());
 //! assert_eq!(value["name"], "Elvis");
+//! # }
 //! ```
 //!
 //! However, if you find yourself doing this, you probably don't need the
