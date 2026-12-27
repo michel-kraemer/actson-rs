@@ -3,8 +3,8 @@ use serde_json::Value;
 use std::{collections::HashMap, fmt, fs::File, io::BufReader, marker::PhantomData};
 
 use serde::{
-    de::{SeqAccess, Visitor},
     Deserialize, Deserializer,
+    de::{SeqAccess, Visitor},
 };
 
 #[allow(dead_code)]
@@ -32,7 +32,9 @@ pub struct Geometry {
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub enum PropertyValue {
+    #[allow(unused)]
     String(String),
+    #[allow(unused)]
     Int(i64),
 }
 

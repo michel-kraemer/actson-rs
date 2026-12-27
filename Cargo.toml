@@ -4,14 +4,16 @@ members = ["geojson_benchmarks"]
 [package]
 name = "actson"
 version = "2.1.1"
+edition = "2024"
 authors = ["Michel Kraemer <michel@undercouch.de>"]
-description = "A reactive (or non-blocking, or asynchronous) JSON parser"
-edition = "2021"
 license = "MIT"
+description = "A reactive (or non-blocking, or asynchronous) JSON parser"
+readme = "README.md"
 repository = "https://github.com/michel-kraemer/actson-rs"
 keywords = ["json", "parser", "parsing", "deserialization"]
 categories = ["encoding", "parser-implementations"]
 exclude = ["tests/json_test_suite", "!tests/json_test_suite/test_parsing"]
+rust-version = "1.85"
 
 [features]
 default = []
@@ -21,15 +23,15 @@ serde_json = ["dep:serde_json"]
 [dependencies]
 btoi = "0.5.0"
 num-traits = "0.2.19"
-serde_json = { version = "1.0.154", features = ["float_roundtrip"], optional = true }
-thiserror = "2.0.21"
-tokio = { version = "1.49.0", features = ["io-util", "rt-multi-thread"], optional = true }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"], optional = true }
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["io-util", "rt-multi-thread"], optional = true }
 
 [dev-dependencies]
 criterion = "0.8.2"
 dtoa = "1.0.11"
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
-tokio = { version = "1.49.0", features = ["fs", "macros", "rt-multi-thread"]}
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+tokio = { version = "1.55.0", features = ["fs", "macros", "rt-multi-thread"]}
 
 [[bench]]
 name = "bench"

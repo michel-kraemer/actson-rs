@@ -126,9 +126,9 @@ pub fn from_slice(v: &[u8]) -> Result<Value, IntoSerdeValueError> {
 mod test {
     use crate::{
         parser::ParserError,
-        serde_json::{from_slice, IntoSerdeValueError},
+        serde_json::{IntoSerdeValueError, from_slice},
     };
-    use serde_json::{from_slice as serde_from_slice, Value};
+    use serde_json::{Value, from_slice as serde_from_slice};
 
     /// Test that a top-level string value can be parsed
     #[test]

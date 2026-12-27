@@ -1,9 +1,9 @@
 use std::{fs::File, io::BufReader};
 
 use actson::{
+    JsonEvent, JsonParser,
     feeder::{BufReaderJsonFeeder, PushJsonFeeder},
     tokio::AsyncBufReaderJsonFeeder,
-    JsonEvent, JsonParser,
 };
 use anyhow::{Ok, Result};
 use tokio::{io::AsyncReadExt, sync::mpsc};

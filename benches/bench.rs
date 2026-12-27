@@ -1,8 +1,8 @@
 use std::fs;
 
-use criterion::{criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, criterion_group, criterion_main};
 
-use actson::{feeder::SliceJsonFeeder, JsonEvent, JsonParser};
+use actson::{JsonEvent, JsonParser, feeder::SliceJsonFeeder};
 
 fn make_large(json: &str) -> String {
     let mut large = String::from("{");
@@ -47,13 +47,13 @@ fn actson_benchmark(c: &mut Criterion) {
     c.bench_function("actson", |b| {
         b.iter(|| {
             consume(json_bytes);
-        })
+        });
     });
 
     c.bench_function("actson_large", |b| {
         b.iter(|| {
             consume(json_large_bytes);
-        })
+        });
     });
 
     c.bench_function("actson_novalues", |b| {
@@ -61,7 +61,7 @@ fn actson_benchmark(c: &mut Criterion) {
             let feeder = SliceJsonFeeder::new(json_bytes);
             let mut parser = JsonParser::new(feeder);
             while parser.next_event().unwrap().is_some() {}
-        })
+        });
     });
 
     c.bench_function("actson_novalues_large", |b| {
@@ -69,35 +69,35 @@ fn actson_benchmark(c: &mut Criterion) {
             let feeder = SliceJsonFeeder::new(json_large_bytes);
             let mut parser = JsonParser::new(feeder);
             while parser.next_event().unwrap().is_some() {}
-        })
+        });
     });
 
     #[cfg(feature = "serde_json")]
     c.bench_function("actson_serde", |b| {
         b.iter(|| {
             actson::serde_json::from_slice(json_bytes).unwrap();
-        })
+        });
     });
 
     #[cfg(feature = "serde_json")]
     c.bench_function("actson_serde_large", |b| {
         b.iter(|| {
             actson::serde_json::from_slice(json_large_bytes).unwrap();
-        })
+        });
     });
 
     #[cfg(feature = "serde_json")]
     c.bench_function("serde", |b| {
         b.iter(|| {
             let _: serde_json::Value = serde_json::from_str(&json).unwrap();
-        })
+        });
     });
 
     #[cfg(feature = "serde_json")]
     c.bench_function("serde_large", |b| {
         b.iter(|| {
             let _: serde_json::Value = serde_json::from_str(&json_large).unwrap();
-        })
+        });
     });
 }
 

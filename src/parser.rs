@@ -1,9 +1,9 @@
 use std::{
     num::ParseFloatError,
-    str::{from_utf8, Utf8Error},
+    str::{Utf8Error, from_utf8},
 };
 
-use crate::{feeder::JsonFeeder, options::JsonParserOptions, reset::Reset, JsonEvent};
+use crate::{JsonEvent, feeder::JsonFeeder, options::JsonParserOptions, reset::Reset};
 use btoi::ParseIntegerError;
 use num_traits::{CheckedAdd, CheckedMul, CheckedSub, FromPrimitive, Zero};
 use thiserror::Error;

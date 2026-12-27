@@ -43,13 +43,6 @@ struct RunArgs {
 }
 
 #[derive(Serialize)]
-struct BenchmarkFileResult<'a> {
-    filename: String,
-    len: u64,
-    benchmark_results: Vec<BenchmarkResult<'a>>,
-}
-
-#[derive(Serialize)]
 struct BenchmarkResult<'a> {
     name: &'a str,
     elapsed_seconds: f64,
