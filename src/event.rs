@@ -42,3 +42,13 @@ pub enum JsonEvent {
     /// A `null` value.
     ValueNull = 11,
 }
+
+/// The kind of JSON string currently being parsed.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum StringKind {
+    /// An object field name.
+    FieldName,
+
+    /// A string value.
+    Value,
+}
