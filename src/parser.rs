@@ -212,17 +212,17 @@ pub struct JsonParser<T> {
     /// IN (Integer), FR (Fraction) or the like
     current_buffer: Vec<u8>,
 
-    /// The first event returned by [`Self::parse()`]
+    /// The first event returned by [`parse()`](Self::parse())
     event1: JsonEvent,
 
-    /// The second event returned by [`Self::parse()`]
+    /// The second event returned by [`parse()`](Self::parse())
     event2: JsonEvent,
 
     /// Tracks the number of bytes that have been processed
     parsed_bytes: usize,
 
     /// A character that has been put back to be parsed at the next call
-    /// of [`Self::next_event()`]
+    /// of [`next_event()`](Self::next_event())
     putback_character: Option<u8>,
 
     /// Tracks if a UTF-16 high surrogate has been encountered
@@ -307,8 +307,9 @@ where
         true
     }
 
-    /// Get the next input character either from [`Self::putback_character`] or
-    /// from [`Self::feeder`]
+    /// Get the next input character either from
+    /// [`putback_character`](Self::putback_character) or from
+    /// [`feeder`](Self::feeder)
     fn get_next_input(&mut self) -> Option<u8> {
         self.putback_character
             .take()
@@ -316,7 +317,7 @@ where
     }
 
     /// Put back the given character to be parsed at the next call of
-    /// [`Self::next_event()`]
+    /// [`next_event()`](Self::next_event())
     fn put_back(&mut self, c: u8) {
         assert!(
             self.putback_character.is_none(),
@@ -373,8 +374,9 @@ where
     }
 
     /// This function is called for each character (or partial character) in the
-    /// JSON text. It will set [`self::event1`] and [`self::event2`] accordingly.
-    /// As a precondition, these fields should have a value of [`JsonEvent::NeedMoreInput`].
+    /// JSON text. It will set [`event1`](Self::event1) and
+    /// [`event2`](Self::event2) accordingly. As a precondition, these fields
+    /// should have a value of [`JsonEvent::NeedMoreInput`].
     fn parse(&mut self, next_char: u8) -> Result<(), ParserError> {
         // determine the character's class.
         let next_class;
@@ -697,20 +699,20 @@ where
     ///
     /// While a string is still being parsed, return the part decoded so far,
     /// without an unfinished character at its end (see
-    /// [`Self::consume_current_str()`]).
+    /// [`consume_current_str()`](Self::consume_current_str())).
     pub fn current_str(&self) -> Result<&str, InvalidStringValueError> {
         Ok(from_utf8(&self.current_buffer[..self.current_str_len()])?)
     }
 
-    /// Get the length in bytes of what [`Self::current_str()`] returns,
-    /// without checking that it is valid UTF-8.
+    /// Get the length in bytes of what [`current_str()`](Self::current_str())
+    /// returns, without checking that it is valid UTF-8.
     pub fn current_str_len(&self) -> usize {
         self.decoded_len().unwrap_or(self.current_buffer.len())
     }
 
-    /// Remove what [`Self::current_str()`] returns from the parser's internal
-    /// buffer while a string is being parsed, to read a long string in pieces.
-    /// Does nothing outside a string.
+    /// Remove what [`current_str()`](Self::current_str()) returns from the
+    /// parser's internal buffer while a string is being parsed, to read a long
+    /// string in pieces. Does nothing outside a string.
     pub fn consume_current_str(&mut self) {
         if let Some(end) = self.decoded_len() {
             self.current_buffer.drain(..end);
@@ -788,8 +790,9 @@ impl<T> Reset for JsonParser<T> {
     /// Reset the parser to the state it was in when it was constructed
     ///
     /// Note that the underlying feeder will not be reset. If you want to reset
-    /// it too, use [`Self::reset_fully`] or call `parser.feeder.reset()`. Both
-    /// require that the feeder implements the [`Reset`] trait.
+    /// it too, use [`reset_fully`](Self::reset_fully) or call
+    /// `parser.feeder.reset()`. Both require that the feeder implements the
+    /// [`Reset`] trait.
     fn reset(&mut self) {
         self.stack.clear();
         self.stack.push(MODE_DONE);
