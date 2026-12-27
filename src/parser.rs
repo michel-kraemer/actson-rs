@@ -3,7 +3,7 @@ use std::{
     str::{Utf8Error, from_utf8},
 };
 
-use crate::{JsonEvent, feeder::JsonFeeder, options::JsonParserOptions, reset::Reset};
+use crate::{JsonEvent, StringKind, feeder::JsonFeeder, options::JsonParserOptions, reset::Reset};
 use btoi::ParseIntegerError;
 use num_traits::{CheckedAdd, CheckedMul, CheckedSub, FromPrimitive, Zero};
 use thiserror::Error;
@@ -683,9 +683,12 @@ where
         }
     }
 
-    /// Get the value of the string that has just been parsed. Call this
-    /// function after you've received [`JsonEvent::FieldName`](JsonEvent#variant.FieldName)
-    /// or [`JsonEvent::ValueString`](JsonEvent#variant.ValueString).
+    /// Get the value of the string that has just been parsed.
+    ///
+    /// Call this function after you've received
+    /// [`JsonEvent::FieldName`](JsonEvent#variant.FieldName) or
+    /// [`JsonEvent::ValueString`](JsonEvent#variant.ValueString).
+    ///
     /// While a string is still being parsed, return the part decoded so far,
     /// without an unfinished character at its end (see
     /// [`Self::consume_current_str()`]).
@@ -699,30 +702,31 @@ where
         self.decoded_len().unwrap_or(self.current_buffer.len())
     }
 
-    /// Remove what [`Self::current_str()`] returns while a string is being
-    /// parsed, to read a long string in pieces. Does nothing outside a string.
+    /// Remove what [`Self::current_str()`] returns from the parser's internal
+    /// buffer while a string is being parsed, to read a long string in pieces.
+    /// Does nothing outside a string.
     pub fn consume_current_str(&mut self) {
         if let Some(end) = self.decoded_len() {
             self.current_buffer.drain(..end);
         }
     }
 
-    /// Return the event that will end the string being parsed (`FieldName` or
-    /// `ValueString`), or `None` if no string is being parsed.
-    pub fn string_in_progress(&self) -> Option<JsonEvent> {
+    /// Return the kind of string currently being parsed, or `None` if no string
+    /// is being parsed.
+    pub fn string_in_progress_kind(&self) -> Option<StringKind> {
         if !(ST..=U4).contains(&self.state) {
             return None;
         }
         // as when the string ends (see `perform_action()`)
         Some(if self.stack.last() == Some(&MODE_KEY) {
-            JsonEvent::FieldName
+            StringKind::FieldName
         } else {
-            JsonEvent::ValueString
+            StringKind::Value
         })
     }
 
-    /// While a string is being parsed, the length of the buffer up to the
-    /// last whole character. `None` if no string is being parsed.
+    /// While a string is being parsed, the length of the buffer up to the last
+    /// whole character. `None` if no string is being parsed.
     fn decoded_len(&self) -> Option<usize> {
         // the raw bytes of an unfinished escape sequence at the end of the
         // buffer: `\`, `\u`, `\uX`, `\uXX` or `\uXXX`
@@ -731,6 +735,7 @@ where
             ES..=U4 => (self.state - ES + 1) as usize,
             _ => return None,
         };
+
         // a high surrogate is kept as its raw escape `\uXXXX` until the low
         // surrogate follows
         let surrogate = if self.high_surrogate_pair { 6 } else { 0 };
@@ -748,6 +753,7 @@ where
                 }
             }
         }
+
         Some(end)
     }
 

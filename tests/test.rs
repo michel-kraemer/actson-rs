@@ -8,7 +8,7 @@ use std::fs;
 use actson::feeder::PushJsonFeeder;
 use actson::options::JsonParserOptionsBuilder;
 use actson::parser::ParserError;
-use actson::{JsonEvent, JsonParser};
+use actson::{JsonEvent, JsonParser, StringKind};
 use prettyprinter::PrettyPrinter;
 use serde_json::Value;
 
@@ -39,25 +39,24 @@ fn parse_with_parser(json: &str, parser: &mut JsonParser<PushJsonFeeder>) -> Str
 }
 
 /// Parse a JSON string like [`parse()`], but feed it one byte at a time, so
-/// that each string is in progress at every possible position, and read it
-/// with [`JsonParser::current_str()`] whenever more input is needed. If
-/// `consume` is true, put each string together from the parts that are
-/// consumed with [`JsonParser::consume_current_str()`]. Otherwise only peek and
-/// check that each peek is the start of the whole string.
+/// that each string is in progress at every possible position, and read it with
+/// [`JsonParser::current_str()`] whenever more input is needed. If `consume` is
+/// true, put each string together from the parts that are consumed with
+/// [`JsonParser::consume_current_str()`]. Otherwise only peek and check that
+/// each peek is the start of the whole string.
 fn parse_in_parts(json: &str, consume: bool) -> String {
     let buf = json.as_bytes();
     let mut parser = JsonParser::new(PushJsonFeeder::new());
     let mut prettyprinter = PrettyPrinter::new();
     let mut string = String::new();
-    // the event that `string_in_progress()` said will end the string
-    let mut string_end = None;
-    let mut i: usize = 0;
+    let mut string_kind = None;
+    let mut i = 0;
     while let Some(e) = parser.next_event().unwrap() {
         match e {
             JsonEvent::NeedMoreInput => {
-                if let Some(end) = parser.string_in_progress() {
-                    assert!(string_end.is_none() || string_end == Some(end));
-                    string_end = Some(end);
+                if let Some(kind) = parser.string_in_progress_kind() {
+                    assert!(string_kind.is_none() || string_kind == Some(kind));
+                    string_kind = Some(kind);
                     assert_eq!(
                         parser.current_str_len(),
                         parser.current_str().unwrap().len()
@@ -77,9 +76,15 @@ fn parse_in_parts(json: &str, consume: bool) -> String {
                     parser.feeder.done();
                 }
             }
+
             JsonEvent::FieldName | JsonEvent::ValueString => {
-                assert!(string_end.is_none() || string_end == Some(e));
-                string_end = None;
+                let expected_kind = match e {
+                    JsonEvent::FieldName => StringKind::FieldName,
+                    JsonEvent::ValueString => StringKind::Value,
+                    _ => unreachable!(),
+                };
+                assert!(string_kind.is_none() || string_kind == Some(expected_kind));
+                string_kind = None;
                 assert_eq!(
                     parser.current_str_len(),
                     parser.current_str().unwrap().len()
@@ -94,8 +99,9 @@ fn parse_in_parts(json: &str, consume: bool) -> String {
                 prettyprinter.on_string(e, &string);
                 string.clear();
             }
+
             _ => {
-                assert!(string_end.is_none());
+                assert!(string_kind.is_none());
                 string.clear();
                 prettyprinter.on_event(e, &parser).unwrap();
             }
@@ -608,6 +614,8 @@ fn parser_in(json: &[u8]) -> JsonParser<PushJsonFeeder> {
     parser
 }
 
+/// Checks that `current_str()` returns the decoded prefix of an incomplete
+/// string.
 #[test]
 fn current_str_in_the_middle_of_a_string() {
     let cases: &[(&[u8], &str)] = &[
@@ -628,6 +636,7 @@ fn current_str_in_the_middle_of_a_string() {
     }
 }
 
+/// Checks that consuming `current_str()` leaves subsequently received text available.
 #[test]
 fn consume_current_str_leaves_the_rest() {
     let mut parser = parser_in(br#"["abc"#);
@@ -642,6 +651,7 @@ fn consume_current_str_leaves_the_rest() {
     assert_eq!(parser.current_str().unwrap(), "def");
 }
 
+/// Checks that `current_str_len()` counts only complete UTF-8 characters.
 #[test]
 fn current_str_len_in_the_middle_of_a_string() {
     // a cut 3-byte UTF-8 sequence is not counted
@@ -653,6 +663,7 @@ fn current_str_len_in_the_middle_of_a_string() {
     assert_eq!(parser.current_str().unwrap(), "ab\u{20ac}");
 }
 
+/// Checks that consuming `current_str()` preserves an incomplete character.
 #[test]
 fn consume_current_str_keeps_an_unfinished_character() {
     let mut parser = parser_in(b"[\"a\\ud83d");
@@ -663,10 +674,11 @@ fn consume_current_str_keeps_an_unfinished_character() {
     assert_eq!(parser.current_str().unwrap(), "\u{1f600}");
 }
 
+/// Checks that consuming `current_str()` has no effect while parsing a number.
 #[test]
 fn consume_current_str_in_a_number_does_nothing() {
     let mut parser = parser_in(b"[12");
-    assert_eq!(parser.string_in_progress(), None);
+    assert_eq!(parser.string_in_progress_kind(), None);
     parser.consume_current_str();
     parser.feeder.push_bytes(b"3]");
     parser.feeder.done();
@@ -674,21 +686,26 @@ fn consume_current_str_in_a_number_does_nothing() {
     assert_eq!(parser.current_int::<i64>().unwrap(), 123);
 }
 
+/// Checks that `string_in_progress_kind()` distinguishes field names from values.
 #[test]
-fn string_in_progress_tells_a_field_name_from_a_value() {
+fn string_in_progress_kind_tells_a_field_name_from_a_value() {
     let mut parser = JsonParser::new(PushJsonFeeder::new());
-    assert_eq!(parser.string_in_progress(), None);
+    assert_eq!(parser.string_in_progress_kind(), None);
     parser.feeder.push_bytes(br#"{"na"#);
     assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::StartObject));
     assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::NeedMoreInput));
-    assert_eq!(parser.string_in_progress(), Some(JsonEvent::FieldName));
+    assert_eq!(
+        parser.string_in_progress_kind(),
+        Some(StringKind::FieldName)
+    );
     parser.feeder.push_bytes(br#"me":"El"#);
     assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::FieldName));
-    assert_eq!(parser.string_in_progress(), None);
+    assert_eq!(parser.string_in_progress_kind(), None);
     assert_eq!(parser.next_event().unwrap(), Some(JsonEvent::NeedMoreInput));
-    assert_eq!(parser.string_in_progress(), Some(JsonEvent::ValueString));
+    assert_eq!(parser.string_in_progress_kind(), Some(StringKind::Value));
 }
 
+/// Checks that `current_str()` reports invalid UTF-8 in an incomplete string.
 #[test]
 fn current_str_in_the_middle_of_a_string_with_invalid_utf8() {
     let parser = parser_in(b"[\"a\xff b");
@@ -732,7 +749,7 @@ fn test_suite_fail_in_parts() {
                     Err(_) => break true,
                     Ok(None) => break false,
                     Ok(Some(JsonEvent::NeedMoreInput)) => {
-                        if parser.string_in_progress().is_some() {
+                        if parser.string_in_progress_kind().is_some() {
                             if parser.current_str().is_err() {
                                 break true;
                             }
