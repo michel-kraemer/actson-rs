@@ -15,6 +15,9 @@ categories = ["encoding", "parser-implementations"]
 exclude = ["tests/json_test_suite", "!tests/json_test_suite/test_parsing"]
 rust-version = "1.86"
 
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 default = []
 tokio = ["dep:tokio"]
