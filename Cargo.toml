@@ -13,7 +13,7 @@ repository = "https://github.com/michel-kraemer/actson-rs"
 keywords = ["json", "parser", "parsing", "deserialization"]
 categories = ["encoding", "parser-implementations"]
 exclude = ["tests/json_test_suite", "!tests/json_test_suite/test_parsing"]
-rust-version = "1.85"
+rust-version = "1.86"
 
 [features]
 default = []
